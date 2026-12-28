@@ -10,8 +10,10 @@ public:
         addAndMakeVisible (web);
         web.goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
         setResizable (true, true);
-        setResizeLimits (480, 500, 1400, 1600);
-        setSize (juce::jlimit (480, 1400, proc.uiWidth), 820);
+        getConstrainer()->setFixedAspectRatio (1200.0 / 760.0);
+        setResizeLimits (900, 570, 1800, 1140);
+        const int width = juce::jlimit (900, 1800, proc.uiWidth);
+        setSize (width, juce::roundToInt (width * 760.0 / 1200.0));
         startTimerHz (30);
     }
 
