@@ -13,8 +13,18 @@ jobs:
       - name: Get JUCE
         run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
 
+      - name: Get WebView2
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -UseBasicParsing -Uri https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.1901.177 -OutFile webview2.zip
+          Expand-Archive webview2.zip -DestinationPath packages/Microsoft.Web.WebView2.1.0.1901.177
+
       - name: Configure
-        run: cmake -B build -DJUCE_DIR="${{ github.workspace }}/JUCE"
+        shell: powershell
+        run: |
+          $root = $env:GITHUB_WORKSPACE.Replace('\', '/')
+          cmake -B build "-DJUCE_DIR=$root/JUCE" "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$root/packages"
 
       - name: Build
         run: cmake --build build --config Release
