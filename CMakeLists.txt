@@ -20,4 +20,5 @@ target_compile_definitions(CALIBURN PUBLIC
     JUCE_WEB_BROWSER=1 JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(CALIBURN
     PRIVATE CaliburnUI juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
-    PUBLIC juce::juce_recommended_config_flags)
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+

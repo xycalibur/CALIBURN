@@ -27,7 +27,7 @@ private:
         return Web::Options{}
             .withBackend (Web::Options::Backend::webview2)
             .withWinWebView2Options (Web::Options::WinWebView2{}.withUserDataFolder (
-                juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("CALIBURN")))
+                juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XY Calibur/CALIBURN")))
             .withNativeIntegrationEnabled()
             .withEventListener ("ready", [this] (juce::var) { sent.clear(); ready = true; })
             .withEventListener ("set", [this] (juce::var m) { set ((int) m["i"], (float) (double) m["v"]); })
@@ -80,12 +80,15 @@ private:
         auto* meter = new juce::DynamicObject();
         meter->setProperty ("bands", bands);
         meter->setProperty ("peak", proc.outPeak.load());
-        web.emitEventIfBrowserIsVisible ("meter", juce::var (meter));
+        const auto message = juce::var (meter);
+        const auto text = juce::JSON::toString (message, true);
+        if (text != lastMeter) { lastMeter = text; web.emitEventIfBrowserIsVisible ("meter", message); }
     }
 
     static constexpr int count = 28;
     Caliburn& proc;
     std::vector<float> sent;
+    juce::String lastMeter;
     bool ready = false;
     Web web;
 };
