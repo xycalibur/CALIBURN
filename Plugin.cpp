@@ -160,7 +160,7 @@ public:
     }
 
     juce::AudioProcessorEditor* createEditor() override;
-    int uiWidth = 1100;
+    int uiWidth = 620;
     std::atomic<float> outPeak { 0 };
     void setWavetable (std::vector<float> next)
     {
