@@ -78,8 +78,11 @@ private:
         juce::Array<juce::var> bands;
         for (size_t i = 0; i < 14; ++i) bands.add (proc.bandLevel (i));
         auto* meter = new juce::DynamicObject();
+        const float peak = proc.outPeak.load();
+        proc.outPeak.store (peak * 0.8f);   // falls to zero even if the DAW stops processing
+        if (peak < 0.002f) for (auto& b : bands) b = 0.0f;
         meter->setProperty ("bands", bands);
-        meter->setProperty ("peak", proc.outPeak.load());
+        meter->setProperty ("peak", peak < 0.002f ? 0.0f : peak);
         const auto message = juce::var (meter);
         const auto text = juce::JSON::toString (message, true);
         if (text != lastMeter) { lastMeter = text; web.emitEventIfBrowserIsVisible ("meter", message); }

@@ -108,7 +108,10 @@ h1,h2{font-family:'Michroma',sans-serif!important}
 <script>if(window.__JUCE__){const raf=window.requestAnimationFrame.bind(window);let touched=0;
 ['pointerdown','pointermove','keydown'].forEach(n=>addEventListener(n,e=>{if(n!=='pointermove'||e.buttons)touched=Date.now()},true));
 Object.defineProperty(window,'devicePixelRatio',{get:()=>1});
-window.requestAnimationFrame=f=>setTimeout(()=>raf(f),document.hidden?500:(Date.now()-touched<600||(typeof playing!=='undefined'&&playing)?33:125))}</script>
+let loud=0;
+window.requestAnimationFrame=f=>{const now=Date.now();if(typeof playing!=='undefined'&&playing)loud=now;
+if(document.hidden)return setTimeout(()=>raf(f),500);
+return now-touched<1500||now-loud<4000?raf(f):setTimeout(()=>raf(f),25)}}</script>
 <script>
 const $=id=>document.getElementById(id),HOP=512,N=4096,H=40,MAX=12;
 let hit=0,uniOn=true,lockOn=false,fbSign=1,uniMode="classic",mode="tube",car="saw",ac,dry,frames=[],an,node=null,playing=false,frozen=null,pos=0;
