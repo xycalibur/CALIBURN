@@ -1,5 +1,6 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
+#include <emmintrin.h>
 
 class Caliburn : public juce::AudioProcessor
 {
@@ -10,21 +11,21 @@ public:
     {
         add (forge, "FORGE", 0, 100, 50);      add (pitch, "PITCH", -24, 24, 0);
         add (harm, "HARM", 0.8f, 1.3f, 1);     add (oddEven, "ODD/EVEN", -100, 100, 0);
-        add (noise, "NOISE", 0, 100, 20);      add (decay, "NOISE DECAY", 5, 500, 60);
+        add (noise, "NOISE", 0, 100, 0);      add (decay, "NOISE DECAY", 0, 500, 0);
         add (burn, "BURN", 0, 100, 0);         add (chr, "CHAR", 30, 12000, 30);
         add (drive, "DRIVE", 0, 100, 50);      add (mix, "MIX", 0, 100, 50);
         add (gain, "Master gain", -24, 12, 0);
         addParameter (type = new juce::AudioParameterChoice (juce::ParameterID { "type", 1 },
             "Distortion", juce::StringArray { "Tube", "Waveshape", "Sine", "FM" }, 0));
         addParameter (frozen = new juce::AudioParameterBool (juce::ParameterID { "freeze", 1 }, "Freeze", false));
-        add (uniOn, "uniOn", 0, 1, 1, 1);     add (uniMode, "Unison mode", 0, 5, 0, 1);
+        add (uniOn, "uniOn", 0, 1, 0, 1);     add (uniMode, "Unison mode", 0, 5, 0, 1);
         add (uni, "Unison", 0, 100, 0);       add (det, "Detune", 0, 100, 25);
         add (vc, "Voices", 2, 5, 3, 1);       add (fb, "Feedback", 0, 100, 0);
         add (fbNeg, "Feedback minus", 0, 1, 0, 1); add (lockOn, "Key lock", 0, 1, 0, 1);
-        add (key, "Key", 0, 11, 9, 1);        add (scale, "Scale", 0, 3, 0, 1);
+        add (key, "Key", 0, 11, 0, 1);        add (scale, "Scale", 0, 3, 1, 1);
         add (glide, "Glide", 1, 400, 1);      add (fm, "FM amount", 0, 100, 30);
         add (wtPos, "WT position", 0, 100, 0); add (carrier, "Carrier", 0, 2, 0, 1);
-        add (fzMix, "Freeze mix", 0, 100, 100);
+        add (fzMix, "Freeze mix", 0, 100, 0);
     }
 
     void prepareToPlay (double sampleRate, int) override
@@ -63,18 +64,15 @@ public:
             if (++count >= hop) { count = 0; analyse(); }
 
             float wet = 0;
-            for (size_t k = 0; k < H; ++k)
+            const bool holding = fzNow > 0.001f;
+            for (size_t k = 0; k < top; k += 4)
             {
-                amp[k] += step[k];
-                float p = phase[k] + inc[k];
-                if (p >= 1.0f) p -= 1.0f;
-                phase[k] = p;
-                if (amp[k] > 1.0e-5f) wet += amp[k] * weight[k] * sine (p);
-                float held = fzPhase[k] + fzInc[k];
-                if (held >= 1.0f) held -= 1.0f;
-                fzPhase[k] = held;
-                if (fzOut[k] > 1.0e-5f) wet += fzOut[k] * sine (held);
+                const __m128 a = _mm_add_ps (_mm_loadu_ps (&amp[k]), _mm_loadu_ps (&step[k]));
+                _mm_storeu_ps (&amp[k], a);
+                _mm_storeu_ps (&live[k], _mm_mul_ps (a, _mm_loadu_ps (&weight[k])));
             }
+            wet += run (phase.data(), inc.data(), live.data(), top);
+            if (holding) wet += run (fzPhase.data(), fzInc.data(), fzOut.data(), H);
 
             const float level = std::abs (dry);
             env += (level - env) * (level > env ? 0.01f : release);
@@ -98,23 +96,19 @@ public:
                 const bool trail = juce::roundToInt (params[UNIMODE]->get()) == 4;
                 for (size_t v = 0; v < 4; ++v)
                 {
-                    theta[v] += thetaStep[v]; theta[v] -= std::floor (theta[v]);
+                    theta[v] += thetaStep[v]; theta[v] = frac (theta[v]);
                     if (voiceWeight[v] < 0.001f) continue;
                     total += voiceWeight[v];
                     const auto& past = history[(size_t) ((head - (int) (v + 1) * 80) & 255)];
-                    for (size_t k = 0; k < H; ++k)
-                    {
-                        const float a = trail ? past[k] : amp[k] * weight[k];
-                        if (a > 1.0e-5f && inc[k] * ratioV[v] < 0.47f)
-                        { float p = phase[k] + (float) (k + 1) * theta[v]; p -= std::floor (p); voices += voiceWeight[v] * a * sine (p); }
-                        if (fzOut[k] > 1.0e-5f && fzInc[k] * ratioV[v] < 0.47f)
-                        { float p = fzPhase[k] + (float) (k + 1) * theta[v]; p -= std::floor (p); voices += voiceWeight[v] * fzOut[k] * sine (p); }
-                    }
+                    voices += voiceWeight[v] * voice (phase.data(), inc.data(), trail ? past.data() : live.data(),
+                                                      theta[v], ratioV[v], trail ? (size_t) H : top);
+                    if (holding)
+                        voices += voiceWeight[v] * voice (fzPhase.data(), fzInc.data(), fzOut.data(), theta[v], ratioV[v], H);
                 }
                 voices *= unison;
                 lfo += 0.3f / sr; if (lfo >= 1.0f) lfo -= 1.0f;
                 const float read = (float) write - sr * (0.007f + 0.002f * sine (lfo));
-                const int i0 = (int) std::floor (read);
+                const int i0 = (int) (read + 65536.0f) - 65536;
                 const float tap = delay[(size_t) (i0 & 4095)] + (delay[(size_t) ((i0 + 1) & 4095)] - delay[(size_t) (i0 & 4095)]) * (read - (float) i0);
                 voices = voices * (1.0f - std::abs (fbNow) * 0.4f) + fbNow * tap;
                 delay[(size_t) write] = voices; write = (write + 1) & 4095;
@@ -125,14 +119,14 @@ public:
                 d = juce::dsp::FastMathApproximations::tanh (juce::jlimit (-5.0f, 5.0f, g * (m + 0.2f))) - offset;
             else if (shape == 1)
             {
-                float u = (m * g + 1.0f) * 0.25f; u -= std::floor (u);
+                float u = (m * g + 1.0f) * 0.25f; u = frac (u);
                 d = (1.0f - 4.0f * std::abs (u - 0.5f)) * 0.7f;
             }
             else if (shape == 3)
             {
-                subF += (subT - subF) * 0.002f; q += subF / sr; q -= std::floor (q);
+                subF += (subT - subF) * 0.002f; q += subF / sr; q = frac (q);
                 subEnv += (subEnvT - subEnv) * 0.004f;
-                float qm = q + smooth[FM] * 0.04f * m; qm -= std::floor (qm);
+                float qm = q + smooth[FM] * 0.04f * m; qm = frac (qm);
                 const int car = juce::roundToInt (params[CARRIER]->get());
                 float wave = car == 1 ? (qm < 0.5f ? 0.7f : -0.7f) : 2.0f * qm - 1.0f;
                 const juce::SpinLock::ScopedTryLockType hold (tableLock);
@@ -150,7 +144,7 @@ public:
             }
             else
             {
-                float u = m * g * 0.5f; u -= std::floor (u);
+                float u = m * g * 0.5f; u = frac (u);
                 d = sine (u) * 0.7f;
             }
             dcOut = d - dcIn + 0.997f * dcOut; dcIn = d;
@@ -222,6 +216,52 @@ private:
                           juce::NormalisableRange<float> (lo, hi, interval), initial));
         params[used++] = p;
     }
+    // Much cheaper than std::floor on Windows
+    static float frac (float x) { const float f = x - (float) (int) x; return f < 0.0f ? f + 1.0f : f; }
+
+    // Four sine waves at once. p runs from 0 up; only its fraction matters.
+    static __m128 sine4 (__m128 p)
+    {
+        const __m128 sign = _mm_set1_ps (-0.0f);
+        p = _mm_sub_ps (p, _mm_cvtepi32_ps (_mm_cvttps_epi32 (p)));
+        const __m128 x = _mm_sub_ps (p, _mm_set1_ps (0.5f));
+        const __m128 y = _mm_sub_ps (_mm_mul_ps (_mm_set1_ps (16.0f), _mm_mul_ps (x, _mm_andnot_ps (sign, x))),
+                                     _mm_mul_ps (_mm_set1_ps (8.0f), x));
+        return _mm_mul_ps (y, _mm_add_ps (_mm_set1_ps (0.775f), _mm_mul_ps (_mm_set1_ps (0.225f), _mm_andnot_ps (sign, y))));
+    }
+    static float total4 (__m128 v)
+    {
+        v = _mm_add_ps (v, _mm_movehl_ps (v, v));
+        return _mm_cvtss_f32 (_mm_add_ss (v, _mm_shuffle_ps (v, v, 1)));
+    }
+    // Moves each harmonic on by one sample and returns their sum
+    static float run (float* phase, const float* inc, const float* amp, size_t n)
+    {
+        __m128 sum = _mm_setzero_ps();
+        const __m128 one = _mm_set1_ps (1.0f);
+        for (size_t k = 0; k < n; k += 4)
+        {
+            __m128 p = _mm_add_ps (_mm_loadu_ps (phase + k), _mm_loadu_ps (inc + k));
+            p = _mm_sub_ps (p, _mm_and_ps (_mm_cmpge_ps (p, one), one));
+            _mm_storeu_ps (phase + k, p);
+            sum = _mm_add_ps (sum, _mm_mul_ps (_mm_loadu_ps (amp + k), sine4 (p)));
+        }
+        return total4 (sum);
+    }
+    // One unison voice: the same harmonics, offset and kept below Nyquist
+    static float voice (const float* phase, const float* inc, const float* amp, float theta, float ratio, size_t n)
+    {
+        __m128 sum = _mm_setzero_ps(), number = _mm_setr_ps (1, 2, 3, 4);
+        for (size_t k = 0; k < n; k += 4)
+        {
+            const __m128 p = _mm_add_ps (_mm_loadu_ps (phase + k), _mm_mul_ps (number, _mm_set1_ps (theta)));
+            const __m128 ok = _mm_cmplt_ps (_mm_mul_ps (_mm_loadu_ps (inc + k), _mm_set1_ps (ratio)), _mm_set1_ps (0.47f));
+            sum = _mm_add_ps (sum, _mm_and_ps (ok, _mm_mul_ps (_mm_loadu_ps (amp + k), sine4 (_mm_add_ps (p, _mm_set1_ps (8.0f))))));
+            number = _mm_add_ps (number, _mm_set1_ps (4.0f));
+        }
+        return total4 (sum);
+    }
+
     float sine (float p) const   // p runs from 0 to 1
     {
         const float x = p * tableSize;
@@ -275,6 +315,8 @@ private:
         // Unison: four extra voices detuned around the main one
         const int mode = choice (UNIMODE);
         unison += ((choice (UNION) == 1 ? smooth[UNI] * 0.01f : 0.0f) - unison) * 0.1f;
+        top = 0;
+        for (size_t k = 0; k < H; ++k) if (amp[k] > 1.0e-5f || step[k] > 0.0f) top = (k / 4 + 1) * 4;
         head = (head + 1) & 255;
         for (size_t k = 0; k < H; ++k) history[(size_t) head][k] = amp[k] * weight[k];
         const float spread[] = { 1.0f, -1.0f, 0.5f, -0.5f };
@@ -297,7 +339,7 @@ private:
         fbNow += ((choice (FBNEG) == 1 ? -1.0f : 1.0f) * smooth[FB] * 0.0092f - fbNow) * 0.1f;
         subT = locked (fzNow > 0.5f ? fzF0 * fzRatio : f0 * ratio);
         subEnvT = voiced ? juce::jmin (0.5f, currentRms * 1.5f) : 0.0f;
-        release = 1.0f - std::exp (-1000.0f / (sr * smooth[DECAY]));
+        release = 1.0f - std::exp (-1000.0f / (sr * juce::jmax (5.0f, smooth[DECAY])));
         noiseGain = smooth[NOISE] < 0.05f ? 0.0f : smooth[NOISE] * 0.01f * (voiced ? 0.4f : 1.6f);
         burnAmount = smooth[BURN] < 0.05f ? 0.0f : smooth[BURN] * 0.01f;
         burnInc = smooth[CHAR] / sr;
@@ -383,6 +425,8 @@ private:
     float unison = 0, fzNow = 0, fzF0 = 220, fzRatio = 1, fbNow = 0, lfo = 0, q = 0, subF = 0, subT = 0,
           subEnv = 0, subEnvT = 0, lp = 0, prevRms = 0;
     int head = 0, write = 0, sinceOnset = 0;
+    size_t top = H;
+    std::array<float, H> live {};
     float currentRms = 0;
     bool wasFrozen = false, onset = false;
     std::array<float, 26> smooth {};

@@ -83,13 +83,13 @@ h1,h2{font-family:'Michroma',sans-serif!important}
 <label>HARM <output id="stretchO"></output><input type="range" id="stretch" min="80" max="130" value="100"></label>
 <label>ODD/EVEN <output id="oeO"></output><input type="range" id="oe" min="-100" max="100" value="0"></label>
 <label>NOISE <output id="airO"></output><input type="range" id="air" min="0" max="100" value="0"></label>
-<label>NOISE DECAY <output id="arO"></output><input type="range" id="ar" min="5" max="500" value="60"></label>
+<label>NOISE DECAY <output id="arO"></output><input type="range" id="ar" min="0" max="500" value="0"></label>
 <label>BURN <output id="ringO"></output><input type="range" id="ring" min="0" max="100" value="0"></label>
 <label>CHAR <output id="rateO"></output><input type="range" id="rate" min="30" max="12000" value="30"></label>
-<label>FREEZE MIX <output id="fzO"></output><input type="range" id="fz" min="0" max="100" value="100"></label><div style="align-self:center"><button id="freeze" aria-pressed="false" style="width:100%">Freeze</button></div>
+<label>FREEZE MIX <output id="fzO"></output><input type="range" id="fz" min="0" max="100" value="0"></label><div style="align-self:center"><button id="freeze" aria-pressed="false" style="width:100%">Freeze</button></div>
 </div>
 <section class="dist"><div><h2>Key lock</h2>
-<div class="row"><button id="lockBtn" aria-pressed="false">Lock partials</button><label>Key <select id="key"><option value="0">C</option><option value="1">C#</option><option value="2">D</option><option value="3">D#</option><option value="4">E</option><option value="5">F</option><option value="6">F#</option><option value="7">G</option><option value="8">G#</option><option value="9" selected>A</option><option value="10">A#</option><option value="11">B</option></select></label><label>Scale <select id="scale"><option value="minor">Minor</option><option value="major">Major</option><option value="penta">Minor pentatonic</option><option value="fifths">Root and fifth</option></select></label></div>
+<div class="row"><button id="lockBtn" aria-pressed="false">Lock partials</button><label>Key <select id="key"><option value="0">C</option><option value="1">C#</option><option value="2">D</option><option value="3">D#</option><option value="4">E</option><option value="5">F</option><option value="6">F#</option><option value="7">G</option><option value="8">G#</option><option value="9">A</option><option value="10">A#</option><option value="11">B</option></select></label><label>Scale <select id="scale"><option value="minor">Minor</option><option value="major" selected>Major</option><option value="penta">Minor pentatonic</option><option value="fifths">Root and fifth</option></select></label></div>
 <label>Glide <output id="glO"></output><input type="range" id="gl" min="1" max="400" value="1"></label></div></section>
 <section class="dist"><div><h2>Unison <button id="uniOn" aria-pressed="true" aria-label="Unison on or off" title="Unison on or off"></button></h2>
 <div class="row" id="uniModes"><button data-u="classic" aria-pressed="true">Classic</button><button data-u="shimmer" aria-pressed="false">Shimmer</button><button data-u="noise" aria-pressed="false">Noise</button><button data-u="sync" aria-pressed="false">Sync</button><button data-u="spread" aria-pressed="false">Spread</button><button data-u="random" aria-pressed="false">Random</button></div>
@@ -105,6 +105,9 @@ h1,h2{font-family:'Michroma',sans-serif!important}
 </section>
 <section class="dist"><label style="flex:1">Master gain <output id="mgO"></output><input type="range" id="mg" min="-24" max="12" value="0"></label></section>
 </main>
+<script>if(window.__JUCE__){const raf=window.requestAnimationFrame.bind(window);
+Object.defineProperty(window,'devicePixelRatio',{get:()=>1});
+window.requestAnimationFrame=f=>setTimeout(()=>raf(f),document.hidden?500:(typeof playing!=='undefined'&&playing?40:125))}</script>
 <script>
 const $=id=>document.getElementById(id),HOP=512,N=4096,H=40,MAX=12;
 let hit=0,uniOn=true,lockOn=false,fbSign=1,uniMode="classic",mode="tube",car="saw",ac,dry,frames=[],an,node=null,playing=false,frozen=null,pos=0;
@@ -341,5 +344,32 @@ document.addEventListener('dragstart',e=>e.preventDefault());
 k.onpointerdown=e=>{e.preventDefault();input.focus({preventScroll:true});y=e.clientY;v=+input.value;k.setPointerCapture(e.pointerId)};
 k.onpointermove=e=>{if(y===null)return;v=Math.max(0,Math.min(100,v+(y-e.clientY)*(e.shiftKey?.1:.5)));y=e.clientY;input.value=v;labels()};
 k.onpointerup=k.onpointercancel=k.onlostpointercapture=()=>{y=null}})})();</script>
+<style>
+#pbar{position:relative;display:flex;justify-content:flex-end;gap:6px;margin:0 0 4px;z-index:20}
+#pbar button{padding:4px 18px!important;font-size:13px!important;background:#777;color:#111}
+#pbar button[aria-expanded=true],#pbar button:active{background:#fff;color:#000}
+#plist{position:absolute;right:0;top:calc(100% + 4px);width:260px;max-height:260px;overflow:auto;padding:8px;background:#141414;border:1px solid #888;border-radius:10px;color:#fff}
+#plist[hidden]{display:none}#plist div{display:flex;gap:4px;margin-top:4px}#plist input{flex:1;min-width:0;background:#000;color:#fff;border:1px solid #777;padding:4px 6px;-webkit-user-select:text;user-select:text}
+#plist div button:first-child{flex:1;text-align:left}
+</style>
+<script>(()=>{const bar=document.createElement('div');bar.id='pbar';
+bar.innerHTML='<button id="pBtn" aria-expanded="false">Presets</button><button id="pInit">Init</button><section id="plist" hidden></section>';
+document.querySelector('.forge').before(bar);
+const list=$('plist'),KEY='caliburn-presets';let saved={};try{saved=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const ranges=()=>[...document.querySelectorAll('input[type=range]')];
+const snap=()=>({r:Object.fromEntries(ranges().map(i=>[i.id,i.value])),key:$('key').value,scale:$('scale').value,m:mode,u:uniMode,c:car,fb:fbSign,on:uniOn,lk:lockOn});
+const press=(box,attr,v)=>{const b=$(box).querySelector('[data-'+attr+'="'+v+'"]');if(b)b.click()};
+function apply(p){ranges().forEach(i=>i.value=p&&p.r[i.id]!==undefined?p.r[i.id]:i.defaultValue);
+p=p||{key:'0',scale:'major',m:'tube',u:'classic',c:'saw',fb:1,on:false,lk:false};
+$('key').value=p.key;$('scale').value=p.scale;press('modes','m',p.m);press('uniModes','u',p.u);press('fbModes','f',p.fb);
+if(p.c==='wt'){if(wt){car='wt';$('wtf').parentNode.style.background='var(--orange)'}}else press('carriers','c',p.c);
+if(uniOn!==p.on)$('uniOn').click();if(lockOn!==p.lk)$('lockBtn').click();if(frozen)$('freeze').click();labels()}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(saved))}catch{}};
+const el=(tag,text,click)=>{const e=document.createElement(tag);e.textContent=text;if(click)e.onclick=click;return e};
+function draw(){list.textContent='';const row=el('div',''),name=el('input','');name.placeholder='Preset name';name.maxLength=30;
+row.append(name,el('button','Save',()=>{saved[name.value.trim()||'Preset '+(Object.keys(saved).length+1)]=snap();store();draw()}));list.append(row);
+Object.keys(saved).forEach(n=>{const r=el('div','');r.append(el('button',n,()=>{apply(saved[n]);toggle(false)}),el('button','\u00d7',()=>{delete saved[n];store();draw()}));list.append(r)})}
+function toggle(open){list.hidden=!open;$('pBtn').setAttribute('aria-expanded',open);if(open)draw()}
+$('pBtn').onclick=()=>toggle(list.hidden);$('pInit').onclick=()=>{apply(null);toggle(false)}})();</script>
 </body>
 </html>
